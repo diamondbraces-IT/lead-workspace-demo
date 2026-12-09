@@ -18,7 +18,7 @@ function syncSelection(){
   for(const id of selectedLeads)if(!ids.includes(id))selectedLeads.delete(id);
   for(const c of document.querySelectorAll('[data-select-lead]'))c.checked=selectedLeads.has(Number(c.dataset.selectLead));
   const all=document.querySelector('[data-select-page]');all.checked=ids.length>0&&ids.every(id=>selectedLeads.has(id));all.indeterminate=!!selectedLeads.size&&!all.checked;
-  bar.innerHTML=selectedLeads.size?`<div class="batch-tools"><b>${selectedLeads.size} selected</b>${[['email','Send email'],['sms','Send SMS'],['status','Change status'],['invite','Calendar invite']].map(([k,n])=>`<button class="button slim" data-bulk="${k}">${n}</button>`).join('')}<button class="small-link" data-clear-selection>Clear selection</button></div>`:'';
+  bar.innerHTML=selectedLeads.size?`<div class="batch-tools"><b>${selectedLeads.size} selected</b>${[['email','Send email'],['sms','Send SMS'],['status','Change status'],['invite','Calendar invite'],['doctor','Request doctor plans']].map(([k,n])=>`<button class="button slim" data-bulk="${k}">${n}</button>`).join('')}<button class="small-link" data-clear-selection>Clear selection</button></div>`:'';
 }
 function templateOptions(kind,language){
   return '<option value="">Choose template</option>'+data.templates.filter(t=>t.kind===kind&&t.lang===language).map(t=>`<option value="${safe(t.id)}">${safe(t.name)}</option>`).join('');
@@ -58,11 +58,11 @@ function openWork(kind,ids=[]){
     fields=`${templateFields(kind)}${kind==='sms'?'':`<label>Subject<input name="subject" value="${invitation?'Video meeting with Diamond Braces':''}"></label>`}<label>Message<textarea required name="body" rows="5">${safe(body)}</textarea></label>
       <small class="quiet">Each patient receives an individual demo message. Use {first} for the patient and {agent} for the sender.${invitation?' The booking link is unique to the invitation.':''}</small>`;
     commit=invitation?'Send invitation':'Send '+chanName[kind];
-  }else if(kind==='admin'||kind==='doctor'){
-    if(kind==='doctor'&&treatmentState(l)!=='Request plan'){
-      taskView('Contact doctor',`<p>${safe(treatmentState(l))}</p>${l.planRequested&& !l.plan?`<button class="button" data-review-request="${safe(data.requests.find(r=>r.lead===l.id&&r.type==='doctor'&&!r.closed)?.id)}">Open demo doctor request</button>`:''}`);return;
-    }
-    fields=`<label>To<input readonly value="${kind==='doctor'?'Treating doctor':'CRM admin'}"></label><label>Subject<input name="subject" required value="${kind==='doctor'?'Treatment plan requested':'Case escalation'}"></label><label>Message<textarea name="body" rows="4" required>${kind==='doctor'?'Please review the submitted photos and provide a treatment plan.':''}</textarea></label><small class="quiet">Includes the patient record link and sender’s name. Demo email only.</small>`;commit='Send request';
+  }else if(kind==='doctor'){
+    showPlanRequests(cases);
+    return;
+  }else if(kind==='admin'){
+    fields=`<label>To<input readonly value="CRM admin"></label><label>Subject<input name="subject" required value="Case escalation"></label><label>Message<textarea name="body" rows="4" required></textarea></label><small class="quiet">Includes the patient record link and sender’s name. Demo email only.</small>`;commit='Send request';
   }else if(kind==='assign'){
     assignmentOwners=new Map(cases.map(l=>[l.id,l.owner]));
     const denials=cases.some(l=>!l.owner&&l.origin==='Insurance denial'&&!l.bucket);
@@ -99,7 +99,7 @@ function importSample(reason){
       if(i===0)l.sms.push({direction:'in',at:clockAgo(1),body:'Yes, what dates are available?'});
       l.lastContact=l.sms.at(-1).at;
     }
-    data.leads.push(l);track(l,'import','Imported '+reason);
+    data.leads.push(l);data.orthoCharts.push({number:l.chart,name:l.name,dob:l.dob});track(l,'import','Imported '+reason);
   });data.imported.push(reason);return names.length+' cases imported';
 }
 function submitTask(form){
@@ -135,13 +135,10 @@ function submitTask(form){
       saveMessage(l,channel,content,personalize(f.get('subject'),l),token);count++;
     }
     message=count+' individual demo '+(count===1?'message':'messages')+' saved';
-  }else if(kind==='admin'||kind==='doctor'){
+  }else if(kind==='admin'){
     const l=cases[0];if(!l||!body)return;
-    if(kind==='doctor'&&treatmentState(l)!=='Request plan')return;
-    const id=crypto.randomUUID();
-    data.requests.push({id,type:kind,lead:l.id,actor:actingUser(),subject:f.get('subject'),body,closed:false,link:demoLink(kind==='doctor'?'doctor':'case',kind==='doctor'?id:l.id)});
-    if(kind==='doctor')l.planRequested=true;
-    track(l,kind,'Demo email to '+(kind==='doctor'?'treating doctor':'admin')+' from '+actingUser()+' at Diamond Braces');message='Demo request sent';
+    data.requests.push({id:crypto.randomUUID(),type:'admin',lead:l.id,actor:actingUser(),subject:f.get('subject'),body,closed:false,link:demoLink('case',l.id)});
+    track(l,'admin','Demo email to admin from '+actingUser()+' at Diamond Braces');message='Demo request sent';
   }else if(kind==='assign'){
     const owner=f.get('owner');if(!roster.includes(owner))return;
     if(cases.length!==taskCases.length||cases.some(l=>assignmentOwners.get(l.id)!==l.owner)){
@@ -180,7 +177,9 @@ function openHours(){const a=defaultHours(AGENT);taskView('Booking availability'
 function openDoctor(id){
   const r=data.requests.find(r=>r.id===id&&r.type==='doctor');if(!r)return;
   const l=leadBy(r.lead);
-  taskView('Doctor plan request',`<p>${safe(l.name)} · ${safe(l.chart)}</p><p>${safe(r.subject)} · ${safe(r.actor)} at Diamond Braces</p><p>${safe(r.body)}</p><div class="file-list">${l.documents.filter(d=>d.type==='photo').map(d=>d.sample?`<a class="photo-link" href="${sampleDocumentLink(d)}" target="_blank" rel="noopener"><img src="${sampleDocumentLink(d)}" alt="Submitted sample photo"></a>`:`<button class="small-link" data-doctor-file="${l.documents.indexOf(d)}" data-request-id="${r.id}">${safe(d.name)}</button>`).join(' ')}</div>${r.closed?`<p>${safe(l.plan)}</p>`:`<form id="plan-form" data-request="${r.id}"><label>Doctor’s plan<textarea name="plan" required rows="4"></textarea></label>${buttonRow('Submit plan')}</form>`}`);
+  const activeForm=task.querySelector('#plan-form');
+  const draft=activeForm?.dataset.request===id?activeForm.elements.plan.value:'';
+  taskView('Doctor plan request',`<p>To ${safe(r.to||treatingDoctor(l))}</p><p>${safe(l.name)} · ${safe(l.chart)}</p><p>${safe(r.subject)} · ${safe(r.actor)} at Diamond Braces</p><p>${safe(r.body)}</p><div class="file-list">${l.documents.filter(d=>d.type==='photo').map(d=>d.sample?`<a class="photo-link" href="${sampleDocumentLink(d)}" target="_blank" rel="noopener"><img src="${sampleDocumentLink(d)}" alt="Submitted sample photo"></a>`:`<button class="small-link" data-doctor-file="${l.documents.indexOf(d)}" data-request-id="${r.id}">${safe(d.name)}</button>`).join(' ')}</div>${r.closed?`<p>${safe(l.plan)}</p>`:`<form id="plan-form" data-request="${r.id}"><label>Doctor’s plan<textarea name="plan" required rows="4">${safe(draft)}</textarea></label>${buttonRow('Submit plan')}</form>`}`);
 }
 
 
@@ -288,12 +287,9 @@ document.addEventListener('submit',e=>{
   const form=e.target,f=new FormData(form);
   if(form.dataset.task){
     e.preventDefault();
-    if(form.dataset.task==='assign' && navigator.locks){
-      navigator.locks.request('diamond-demo-assign',()=>{
-        const latest=loadData();if(latest.reviewVersion===1)data=latest;
-        submitTask(form);
-      });
-    }else submitTask(form);
+    if(form.dataset.task==='doctor')commitLatestCaseState(form,()=>savePlanRequests(form));
+    else if(form.dataset.task==='assign')commitLatestCaseState(form,()=>submitTask(form));
+    else submitTask(form);
   }
   if(form.id==='hours-form'&&ui.role==='agent'){
     e.preventDefault();if(f.get('from')>=f.get('to')){toast('End time must follow start time');return;}
@@ -306,12 +302,16 @@ document.addEventListener('submit',e=>{
     task.close();updateViews('Template saved');
   }
   if(form.id==='plan-form'){
-    e.preventDefault();const r=data.requests.find(r=>r.id===form.dataset.request&&r.type==='doctor'&&!r.closed);
-    if(!r||!String(f.get('plan')).trim())return;
-    const l=leadBy(r.lead);l.plan=String(f.get('plan')).trim();l.planRequested=false;r.closed=true;
-    data.events.push({lead:l.id,at:NOW,kind:'plan',actor:'Treating doctor',owner:l.owner,detail:'Submitted treatment plan'});task.close();
-    if(document.body.classList.contains('portal-view')){persist();byId('content').innerHTML='<section class="booking-card"><h1>Plan submitted</h1></section>';}
-    else updateViews('Doctor’s plan received');
+    e.preventDefault();
+    commitLatestCaseState(form,()=>{
+      const r=data.requests.find(r=>r.id===form.dataset.request&&r.type==='doctor'&&!r.closed);
+      const plan=String(f.get('plan')||'').trim();
+      if(!r||!plan)return;
+      const l=leadBy(r.lead);l.plan=plan;l.planRequested=false;r.closed=true;
+      data.events.push({lead:l.id,at:NOW,kind:'plan',actor:r.to||treatingDoctor(l),owner:l.owner,detail:'Submitted treatment plan'});task.close();
+      if(document.body.classList.contains('portal-view')){persist();byId('content').innerHTML='<section class="booking-card"><h1>Plan submitted</h1></section>';}
+      else updateViews('Doctor’s plan received');
+    });
   }
   if(form.id==='booking-form'){
     e.preventDefault();
@@ -332,7 +332,7 @@ document.addEventListener('submit',e=>{
 });
 window.addEventListener('storage',e=>{
   if(e.key!==STORAGE||!e.newValue)return;
-  try{const incoming=JSON.parse(e.newValue);if(incoming.reviewVersion!==1)return;data=incoming;if(!portal()){render();if(recordDialog.open)drawRecord();}}catch{}
+  try{const incoming=JSON.parse(e.newValue);if(incoming.reviewVersion!==1)return;data=prepareWorkspace(incoming);if(!portal()){render();if(recordDialog.open)drawRecord();}}catch{}
 });
 window.addEventListener('hashchange',()=>location.reload());
 if(!portal())render();

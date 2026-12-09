@@ -36,7 +36,7 @@ function overview(l){
   const dup=duplicateOf(l);
   const review=buckets.find(b=>b.id===l.bucket)?.dates;
   return `<section class="detail-block"><h3>Lead information</h3><div class="facts">
-    ${field('Date of birth',l.dob)}${field('Chart number',l.chart)}${field('Location',l.address)}${field('Assigned to',l.owner||'Unassigned')}
+    ${field('Date of birth',l.dob)}<div class="field"><span>Ortho2 chart</span><div class="chart-field"><b>${safe(l.chart||'Unlinked')}</b>${ui.role==='admin'?`<button class="small-link" data-manage-chart="${l.id}">${l.chart?'Manage link':'Link chart'}</button>`:''}</div></div>${field('Location',l.address)}${field('Assigned to',l.owner||'Unassigned')}
     <div class="field"><span>Phone</span><button class="small-link" data-record-tab="sms">${safe(l.phone||'SMS')}</button></div>
     <div class="field"><span>Email</span><button class="small-link" data-record-tab="email">${safe(l.emailAddress||'Email')}</button></div>
     ${field('Work source',origins[l.source])}${field('Original source',l.origin)}${l.historySources?field('Submission history',l.historySources.join(' · ')):''}${field('Time in stage',daysOld(l.entered)+' days')}
@@ -53,11 +53,11 @@ function overview(l){
     ${notesView(l)}`;
 }
 function hub(l){
-  const state=treatmentState(l), req=data.requests.find(r=>r.type==='doctor'&&r.lead===l.id&&!r.closed);
+  const state=treatmentState(l), req=openPlanRequest(l);
   return `<section class="detail-block"><div class="section-head"><h3>Treatment</h3><span class="readiness ${state==='Plan ready'?'ready':''}">${state}</span></div><div class="facts">${field('Chief complaint',l.intake?.chiefComplaint)}${field('Doctor’s plan',l.plan||'No plan on file')}</div>
     ${state==='Request plan'?`<div class="section-actions"><button class="button primary slim" data-work="doctor" data-ids="${l.id}">Contact doctor</button></div>`:''}</section>
     ${fileSection(l,'photo')}
-    ${req?`<div class="detail-block request-status"><h3>Request sent to treating doctor</h3><p>${safe(req.subject)} · ${safe(req.actor)} at Diamond Braces</p><a class="small-link" href="${safe(req.link)}" target="_blank" rel="noopener">Open demo doctor request</a></div>`:''}`;
+    ${req?`<div class="detail-block request-status"><h3>Request sent to ${safe(req.to||treatingDoctor(l))}</h3><p>${safe(req.subject)} · ${safe(req.actor)} at Diamond Braces</p><a class="small-link" href="${safe(req.link)}" target="_blank" rel="noopener">Open demo doctor request</a></div>`:''}`;
 }
 function templateFields(kind){
   return `<div class="template-fields"><label>Language<select name="language"><option value="en">English</option><option value="es">Español</option></select></label><label>Template<select name="template" data-kind="${kind}">${templateOptions(kind,'en')}</select></label></div>`;

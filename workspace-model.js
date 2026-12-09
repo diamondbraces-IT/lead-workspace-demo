@@ -14,8 +14,8 @@ const seedTemplates = [
 ];
 
 function prepareWorkspace(db) {
+  if (db.reviewVersion === 1) return prepareChartDirectory(db);
   prepareTeamWorkspace(db);
-  if (db.reviewVersion === 1) return db;
   db.templates=seedTemplates.map(([kind,lang,name,body],i)=>({id:'seed-'+i,kind,lang,name,body}));
   db.availability={}; db.requests=[]; db.invites=[]; db.imported=[];
   let nextId=Math.max(...db.leads.map(l=>l.id))+1;
@@ -56,9 +56,34 @@ function prepareWorkspace(db) {
   for(const c of db.calls){c.owner=db.leads.find(l=>l.id===c.lead)?.owner;c.kept=false;}
   db.calls.push({id:30,lead:1,owner:AGENT,day:dayFrom(-2),time:'11:00',kind:'Video consultation',kept:true});
   db.reviewVersion=1;
+  return prepareChartDirectory(db);
+}
+
+function prepareChartDirectory(db){
+  if(db.orthoCharts)return db;
+  const directory=new Map();
+  for(const lead of db.leads){
+    if(lead.chart&&!directory.has(lead.chart)){
+      directory.set(lead.chart,{number:lead.chart,name:lead.name,dob:lead.dob});
+    }
+  }
+  // Existing fixture: similar names, two different Ortho2 charts.
+  const example=directory.get('DB-41023');
+  if(example?.name==='Amelia Park'){
+    directory.set('O2-73003',{...example,number:'O2-73003'});
+    directory.set(example.number,{...example,name:'Amelia Parks',dob:'1995-01-19'});
+  }
+  db.orthoCharts=[...directory.values()];
   return db;
 }
 
+const sampleDoctors=['Dr. Avery Chen','Dr. Morgan Ellis','Dr. Riley Shah'];
+function treatingDoctor(lead){
+  return lead.treatingDoctor || sampleDoctors[(lead.id-1)%sampleDoctors.length];
+}
+function openPlanRequest(lead){
+  return data.requests.find(request=>request.type==='doctor'&&request.lead===lead.id&&!request.closed);
+}
 function sampleDocumentLink(doc){
   return doc.type==='photo'?'assets/sample-intake-photo.jpg':'';
 }

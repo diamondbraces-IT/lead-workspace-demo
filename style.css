@@ -721,3 +721,19 @@ select:disabled {opacity:.55;cursor:default}
   .drawer-content .facts,.form-pair,.template-fields {grid-template-columns:minmax(0,1fr)}
   .availability .small-link {margin-inline-start:0}
 }
+.chart-field {display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 9px}
+.drawer-content .chart-field .small-link {font-size:.76rem;font-weight:550}
+.plan-recipients,.chart-options {margin:12px 0 0;padding:0;list-style:none;max-height:min(33dvh,250px);overflow-y:auto;overscroll-behavior:contain}
+.plan-recipients li,.chart-option {display:flex;align-items:center;gap:12px;padding:9px 3px;border-bottom:1px solid var(--line)}
+.plan-recipients li {justify-content:space-between}
+.plan-recipients strong,.plan-recipients small,.chart-option strong,.chart-option small,.chart-current>* {display:block;overflow-wrap:anywhere}
+.plan-recipients strong,.chart-option strong,.chart-current strong {font-size:.85rem;font-weight:620}
+.plan-recipients small,.chart-option small,.chart-current small,.plan-outcome {font-size:.76rem;color:var(--field-label);line-height:1.5}
+.plan-outcome {flex:none}
+.chart-options {margin:0}
+.chart-option {cursor:pointer}
+.chart-option:has(:checked) {background:var(--tint)}
+.chart-option:has(:disabled) {color:var(--muted);cursor:default}
+.chart-option input[type=radio] {width:16px;height:16px;margin:0 2px 0 6px;accent-color:var(--blue);flex:none}
+.chart-current {display:grid;gap:4px;padding:12px;border:1px solid var(--line);border-radius:7px}
+.chart-current span {font-size:.81rem}
