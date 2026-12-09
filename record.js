@@ -18,10 +18,18 @@ function notesView(l){
   }).join('');
   return `<section class="detail-block"><h3>Agent notes</h3>${entries||'<p class="quiet">No notes yet.</p>'}<form id="note-form" class="reply-box"><label for="note-body" class="sr">New agent note</label><textarea id="note-body" name="body" required rows="2" placeholder="Write an internal note">${safe(noteDraft)}</textarea><div class="form-foot"><button class="button primary">Add note</button></div></form></section>`;
 }
-function filesView(l,type){
-  const docs=l.documents.map((d,i)=>({d,i})).filter(({d})=>type==='photo'?d.type==='photo':d.type!=='photo');
-  return `<div class="file-list">${docs.map(({d,i})=>d.sample?`<a class="photo-link" href="${sampleDocumentLink(d)}" target="_blank" rel="noopener"><img src="${sampleDocumentLink(d)}" alt="Fictional submitted smile photo"></a>`:`<button class="small-link" data-file="${i}">${ico('FileText',15)} ${safe(d.name)}</button>`).join('')}</div>
-    <label class="button slim file-pick">${type==='photo'?'Upload photos':'Upload document'}<input type="file" data-upload="${type}" ${type==='photo'?'accept="image/*"':'accept=".pdf,.jpg,.jpeg,.png,.webp,.txt"'} multiple></label>`;
+function fileSection(l,type){
+  const photos=type==='photo';
+  const files=l.documents.map((document,index)=>({document,index})).filter(({document})=>photos===(document.type==='photo'));
+  const title=photos?'Submitted photos':'Documents';
+  const upload=photos?'Upload photos':'Upload document';
+  const accept=photos?'image/*':'.pdf,.jpg,.jpeg,.png,.webp,.txt';
+  const list=files.map(({document:d,index})=>d.sample
+    ? `<a class="photo-link" href="${sampleDocumentLink(d)}" target="_blank" rel="noopener"><img src="${sampleDocumentLink(d)}" alt="Fictional submitted smile photo"></a>`
+    : `<button class="small-link" data-file="${index}">${ico('FileText',15)} ${safe(d.name)}</button>`).join('');
+  return `<section class="detail-block"><div class="section-head"><h3>${title}</h3>
+    <label class="button slim file-pick">${ico('Plus',14)}${upload}<input type="file" data-upload="${type}" accept="${accept}" multiple></label></div>
+    ${list?`<div class="file-list">${list}</div>`:`<p class="section-empty">${photos?'No photos uploaded.':'No documents uploaded.'}</p>`}</section>`;
 }
 function overview(l){
   const intake=l.intake||{};
@@ -32,23 +40,24 @@ function overview(l){
     <div class="field"><span>Phone</span><button class="small-link" data-record-tab="sms">${safe(l.phone||'SMS')}</button></div>
     <div class="field"><span>Email</span><button class="small-link" data-record-tab="email">${safe(l.emailAddress||'Email')}</button></div>
     ${field('Work source',origins[l.source])}${field('Original source',l.origin)}${l.historySources?field('Submission history',l.historySources.join(' · ')):''}${field('Time in stage',daysOld(l.entered)+' days')}
-    </div>${ui.role==='admin'?`<button class="button slim" data-assign="${l.id}">${l.owner?'Reassign':'Assign'} lead</button> <button class="button slim" data-work="correct" data-ids="${l.id}">Review contact details</button>`:''}
+    </div>${ui.role==='admin'?`<div class="section-actions"><button class="button slim" data-assign="${l.id}">${l.owner?'Reassign':'Assign'} lead</button> <button class="button slim" data-work="correct" data-ids="${l.id}">Review contact details</button></div>`:''}
     ${dup?`<p class="attention">Possible duplicate · matching name and DOB</p>${ui.role==='admin'?`<button class="small-link" data-work="duplicate" data-ids="${l.id}">Review submissions</button>`:''}`:''}</section>
-    <section class="detail-block"><h3>Appointments &amp; review</h3><div class="facts">${field('Appointment',l.appointment&&dayLabel(l.appointment))}${field('Next review',l.due&&dayLabel(l.due))}</div>
+    <section class="detail-block"><h3>Appointments &amp; review</h3><div class="facts">${field('Appointment',l.appointment?dayLabel(l.appointment):'Not scheduled')}${field('Next review',l.due?dayLabel(l.due):'Not set')}</div>
     ${l.bucket==='scheduled'?`<button class="button slim" data-work="missed" data-ids="${l.id}">Missed visit · rebook</button>`:''}
     ${review?`<form id="due-form" class="inline-form"><label>Next review<input required type="date" name="due" value="${safe(l.due)}"></label><button class="button">Save date</button></form>`:''}</section>
-    <details class="detail-block"><summary>Intake and insurance</summary><div class="facts">${field('Chief complaint',intake.chiefComplaint)}${field('Treatment interest',intake.treatmentInterest)}${field('Language',intake.preferredLanguage)}${field('ZIP code',intake.zipCode)}${field('Insurance provider',intake.insuranceProvider)}${field('Member ID',intake.insuranceMemberId)}${field('Verification',intake.insuranceStatus)}${field('Benefits',intake.benefits)}</div>
-    ${intake.insuranceMemberId?`<details class="insurance-card"><summary>View sample insurance card</summary><div><strong>${safe(intake.insuranceProvider)}</strong><p>${safe(l.name)} · ${safe(intake.insuranceMemberId)}</p></div></details>`:''}
-    ${intake.insuranceProvider && intake.insuranceStatus!=='Verified'?`<button class="button slim" data-verify-insurance="${l.id}">Mark insurance verified</button>`:''}</details>
-    <section class="detail-block"><h3>Documents</h3>${filesView(l,'document')}</section>
+    <details class="detail-block" id="intake-details"><summary class="section-disclosure"><span>Intake and insurance</span>${ico('ChevronDown',16)}</summary><div class="facts">${field('Chief complaint',intake.chiefComplaint)}${field('Treatment interest',intake.treatmentInterest)}${field('Language',intake.preferredLanguage)}${field('ZIP code',intake.zipCode)}</div><div class="facts insurance-facts">${field('Insurance provider',intake.insuranceProvider)}${field('Member ID',intake.insuranceMemberId)}${field('Verification',intake.insuranceStatus)}${field('Benefits',intake.benefits)}</div>
+    ${intake.insuranceMemberId?`<details class="insurance-card" id="insurance-card"><summary>${ico('FileText',15)}<span>View sample insurance card</span>${ico('ChevronDown',15)}</summary>
+      <div class="insurance-card-body"><strong>${safe(intake.insuranceProvider)}</strong><div class="facts">${field('Member',l.name)}${field('Member ID',intake.insuranceMemberId)}</div></div></details>`:''}
+    ${intake.insuranceProvider && intake.insuranceStatus!=='Verified'?`<div class="section-actions"><button class="button slim" data-verify-insurance="${l.id}">${ico('Check',14)} Mark insurance verified</button></div>`:''}</details>
+    ${fileSection(l,'document')}
     ${notesView(l)}`;
 }
 function hub(l){
   const state=treatmentState(l), req=data.requests.find(r=>r.type==='doctor'&&r.lead===l.id&&!r.closed);
-  return `<section class="detail-block"><h3>Treatment</h3><span class="readiness ${state==='Plan ready'?'ready':''}">${state}</span><div class="facts">${field('Chief complaint',l.intake?.chiefComplaint)}${field('Doctor’s plan',l.plan)}</div></section>
-    <section class="detail-block"><h3>Submitted photos</h3>${filesView(l,'photo')}</section>
-    ${state==='Request plan'?`<button class="button primary" data-work="doctor" data-ids="${l.id}">Contact doctor</button>`:''}
-    ${req?`<div class="detail-block"><strong>Request sent to treating doctor</strong><p>${safe(req.subject)} · ${safe(req.actor)} at Diamond Braces</p><a class="small-link" href="${safe(req.link)}" target="_blank" rel="noopener">Open demo doctor request</a></div>`:''}`;
+  return `<section class="detail-block"><div class="section-head"><h3>Treatment</h3><span class="readiness ${state==='Plan ready'?'ready':''}">${state}</span></div><div class="facts">${field('Chief complaint',l.intake?.chiefComplaint)}${field('Doctor’s plan',l.plan||'No plan on file')}</div>
+    ${state==='Request plan'?`<div class="section-actions"><button class="button primary slim" data-work="doctor" data-ids="${l.id}">Contact doctor</button></div>`:''}</section>
+    ${fileSection(l,'photo')}
+    ${req?`<div class="detail-block request-status"><h3>Request sent to treating doctor</h3><p>${safe(req.subject)} · ${safe(req.actor)} at Diamond Braces</p><a class="small-link" href="${safe(req.link)}" target="_blank" rel="noopener">Open demo doctor request</a></div>`:''}`;
 }
 function templateFields(kind){
   return `<div class="template-fields"><label>Language<select name="language"><option value="en">English</option><option value="es">Español</option></select></label><label>Template<select name="template" data-kind="${kind}">${templateOptions(kind,'en')}</select></label></div>`;
@@ -64,17 +73,28 @@ function drawRecord(){
   const l=leadBy(ui.record);if(!canView(l))return;
   const channel=['sms','email'].includes(ui.tab);
   byId('drawer-body').innerHTML=`<header class="drawer-head">${avatar(l)}<div class="record-title"><h2 id="record-name">${safe(l.name)}</h2><div class="record-meta">${safe(l.chart)} <button class="bucket-tag" data-work="status" data-ids="${l.id}">${l.owner?bucketName(l.bucket):'Unassigned'} ${ico('ChevronDown',12)}</button></div></div><button class="button slim" data-more="${l.id}">More</button><button class="icon-btn" data-close-record aria-label="Close lead record">${ico('X',17)}</button></header>
-    <nav class="drawer-tabs" aria-label="Lead sections">${recordTabs.map(([id,name])=>`<button class="${id===ui.tab?'chosen':''}" data-record-tab="${id}">${name}${['sms','email'].includes(id)&&waiting(l,id)?'<i aria-label="Unanswered"></i>':''}</button>`).join('')}</nav>
+    <nav class="drawer-tabs" aria-label="Lead sections">${recordTabs.map(([id,name])=>`<button class="${id===ui.tab?'chosen':''}" data-record-tab="${id}" ${id===ui.tab?'aria-current="page"':''}>${name}${['sms','email'].includes(id)&&waiting(l,id)?'<i aria-label="Unanswered"></i>':''}</button>`).join('')}</nav>
     <div class="drawer-content${channel?' conversation':''}" data-view="${ui.tab}">${channel?messages(l,ui.tab):ui.tab==='hub'?hub(l):ui.tab==='calendar'?callView(l):overview(l)}</div>`;
   if(channel){const history=recordDialog.querySelector('.thread-history');history.scrollTop=history.scrollHeight;}
 }
-function updateViews(message){persist();render();if(recordDialog.open){if(canView(leadBy(ui.record)))drawRecord();else recordDialog.close();}if(message)toast(message);}
+function updateViews(message){
+  persist();render();
+  if(recordDialog.open && canView(leadBy(ui.record))){
+    const content=recordDialog.querySelector('.drawer-content');
+    const scroll=content.scrollTop;
+    const disclosures=[...content.querySelectorAll('details[open][id]')].map(details=>details.id);
+    drawRecord();
+    for(const id of disclosures){const details=byId(id);if(details)details.open=true;}
+    recordDialog.querySelector('.drawer-content').scrollTop=scroll;
+  }else if(recordDialog.open)recordDialog.close();
+  if(message)toast(message);
+}
 recordDialog.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   const l=leadBy(ui.record);if(!canView(l))return;
   if(b.hasAttribute('data-close-record'))recordDialog.close();
-  if(b.dataset.recordTab){ui.tab=b.dataset.recordTab;drawRecord();}
-  if(b.dataset.verifyInsurance){l.intake.insuranceStatus='Verified';l.intake.benefits='Orthodontic benefit on file';track(l,'insurance','Verified insurance');updateViews('Insurance verified');}
+  if(b.dataset.recordTab){ui.tab=b.dataset.recordTab;drawRecord();recordDialog.querySelector('.drawer-tabs .chosen').focus({preventScroll:true});}
+  if(b.dataset.verifyInsurance){l.intake.insuranceStatus='Verified';l.intake.benefits='Orthodontic benefit on file';track(l,'insurance','Verified insurance');updateViews('Insurance verified');byId('intake-details').querySelector('summary').focus({preventScroll:true});}
   if(b.dataset.kept){const c=data.calls.find(c=>c.id===Number(b.dataset.kept)&&c.lead===l.id);if(c){c.kept=true;updateViews('Video meeting marked kept');}}
 });
 recordDialog.addEventListener('input',e=>{if(e.target.id==='note-body')noteDraft=e.target.value;});
