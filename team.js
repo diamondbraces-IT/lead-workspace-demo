@@ -6,7 +6,7 @@ const ADMIN = 'Admin';
 
 const AGENTS = [AGENT, 'Nina Lewis','Noel Diaz'];
 
-function prepareWorkspace(db) {
+function prepareTeamWorkspace(db) {
   prepareTeam(db);
   for (const lead of db.leads) {
     const sample = sampleIntakesByChart[lead.chart];
@@ -91,7 +91,7 @@ function prepareTeam(db) {
 }
 
 function canView(lead) {
-  return !!lead && (ui.role === 'admin' || lead.owner === AGENT);
+  return !!lead && !lead.removed && !lead.mergedInto && (ui.role === 'admin' || lead.owner === AGENT);
 }
 
 function scopeLeads() {

@@ -1,112 +1,100 @@
 'use strict';
 
-const adminNav = [['dashboard','LayoutDashboard','Dashboard'],['unassigned','Inbox','Unassigned'],['workspace','PanelsTopLeft','Workspace'],['calendar','CalendarDays','Calendar'],['reports','ChartNoAxesColumn','Reports'],['activity','ClipboardList','Activity log']];
-
+const adminNav=[['workspace','PanelsTopLeft','Workspace'],['dashboard','LayoutDashboard','Dashboard'],['calendar','CalendarDays','Calendar'],['unassigned','Inbox','Unassigned'],['reports','ChartNoAxesColumn','Performance'],['activity','ClipboardList','Activity log'],['templates','FileText','Templates']];
+const manager={query:'',sort:'open',desc:true,page:0,period:'30',start:dayFrom(-29),end:DEMO_DAY,source:'',queue:new Set()};
+const visibleCases=()=>data.leads.filter(l=>!l.mergedInto&&!l.removed);
+const isVideo=call=>/video/i.test(call.kind);
 function agentFilter(){
-  return `<label class="select-wrap"><span class="sr">Filter by agent</span><select id="agent-scope"><option value="">All agents</option>${AGENTS.map(a=>`<option ${ui.agent===a?'selected':''}>${safe(a)}</option>`).join('')}</select>${ico('ChevronDown',14)}</label>`;
+  return `<label class="select-wrap"><span class="sr">Filter by agent</span><select id="agent-scope"><option value="">All agents</option>${roster.map(a=>`<option ${ui.agent===a?'selected':''}>${safe(a)}</option>`).join('')}</select></label>`;
 }
-
 function agentLoad(owner){
-  const leads=data.leads.filter(l=>l.owner===owner);
-  const count=id=>leads.filter(l=>l.bucket===id).length;
-  return {total:leads.length,active:count('active')+count('sfa')+count('followup'),scheduled:count('scheduled'),starts:count('started')};
+  const open=visibleCases().filter(l=>l.owner===owner&&openStages.includes(l.bucket));
+  return {open:open.length,crm:open.filter(l=>l.source==='crm').length,ortho:open.filter(l=>l.source==='ortho').length};
 }
-
-function queuePanel(preview){
-  const queue=data.leads.filter(l=>!l.owner).sort((a,b)=>a.submitted.localeCompare(b.submitted)||a.id-b.id);
-  const rows=(preview?queue.slice(0,4):queue).map(l=>`<tr><td>${leadButton(l)}</td><td>${dayLabel(l.submitted)}</td><td class="location-col">${safe(l.address)}</td><td class="table-action"><button class="button slim" data-assign="${l.id}" aria-label="Assign ${safe(l.name)}">Assign</button></td></tr>`).join('');
-  return `<section class="list-panel queue-panel"><div class="panel-head"><div class="heading-count"><h2>${preview?'Unassigned leads':'Incoming leads'}</h2><span class="queue-total ${queue.length?'pending':'cleared'}">${queue.length}</span></div>${preview&&queue.length>4?'<button class="small-link" data-nav="unassigned">View all</button>':''}</div>${queue.length?`<table><thead><tr><th>Lead</th><th>Received</th><th class="location-col">Location</th><th class="table-action"><span class="sr">Assignment</span></th></tr></thead><tbody>${rows}</tbody></table>`:'<div class="empty"><strong>All leads assigned</strong></div>'}</section>`;
+function incoming(){return visibleCases().filter(l=>!l.owner).sort((a,b)=>Number(waiting(b,'sms')||waiting(b,'email'))-Number(waiting(a,'sms')||waiting(a,'email'))||a.submitted.localeCompare(b.submitted));}
+function queuePanel(preview=false){
+  const queue=incoming(), shown=preview?queue.slice(0,4):queue;
+  const toolbar=preview?`<button class="small-link" data-nav="unassigned">Open intake</button>`:`<div class="inline-tools"><button class="button slim" data-work="import">Import Ortho2 list</button><button class="button primary slim" data-assign-selected ${manager.queue.size?'':'disabled'}>Assign selected (${manager.queue.size})</button></div>`;
+  return `<section class="list-panel queue-panel"><div class="panel-head"><div class="heading-count"><h2 title="End-of-day goal: zero unassigned cases">Unassigned leads</h2><span class="queue-total ${queue.length?'pending':'cleared'}">${queue.length}</span></div>${toolbar}</div>
+    <div class="table-scroll"><table><thead><tr>${preview?'':'<th><input type="checkbox" data-queue-all aria-label="Select all incoming cases"></th>'}<th>Lead</th><th>Source</th><th>Needs attention</th><th>Assignment</th></tr></thead><tbody>
+    ${shown.map(l=>`<tr>${preview?'':`<td><input type="checkbox" data-queue-id="${l.id}" aria-label="Select ${safe(l.name)}" ${manager.queue.has(l.id)?'checked':''}></td>`}<td>${leadButton(l)}</td><td>${safe(l.origin)}</td><td>${['sms','email'].filter(ch=>waiting(l,ch)).map(ch=>`<button class="status-pill pending" data-open="${l.id}" data-tab="${ch}">Reply to ${chanName[ch]}</button>`).join(' ')} ${duplicateOf(l)?`<button class="small-link" data-work="duplicate" data-ids="${l.id}">Possible duplicate</button>`:''}${!l.phone||!l.emailAddress?'<small class="subline">Missing contact details</small>':''}</td><td><button class="button slim" data-assign="${l.id}">Assign</button></td></tr>`).join('')}</tbody></table></div>${queue.length?'':'<div class="empty">All leads assigned</div>'}</section>`;
 }
-
-function adminDashboard(){
-  const rows=AGENTS.map(a=>{
-    const v=agentLoad(a);
-    return `<tr><td><button class="agent-link" data-team="${safe(a)}">${safe(a)}</button></td><td>${v.total}</td><td>${v.active}</td><td>${v.scheduled}</td><td>${v.starts}</td></tr>`;
-  }).join('');
-  return `${header('Dashboard')}${queuePanel(true)}<section class="list-panel team-panel"><div class="panel-head"><h2>Agent workload</h2></div><div class="table-scroll"><table><thead><tr><th>Agent</th><th>Assigned</th><th title="Active Leads, SFA and Follow-Up">In progress</th><th>Scheduled</th><th>Started</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+function periodBounds(){
+  let start=DEMO_DAY,end=DEMO_DAY;
+  switch(manager.period){
+    case 'custom':return [manager.start,manager.end];
+    case 'yesterday':start=end=dayFrom(-1);break;
+    case 'month':start=DEMO_DAY.slice(0,7)+'-01';break;
+    case 'lastMonth':end=dayFrom(-1,DEMO_DAY.slice(0,7)+'-01');start=end.slice(0,7)+'-01';break;
+    default:start=dayFrom(1-Number(manager.period));
+  }
+  return [start,end];
 }
-
-function unassignedQueue(){
-  return header('Unassigned leads')+queuePanel(false);
-}
-
-function reportsPage(){
-  const since=Date.parse(dayFrom(1-ui.period)+'T00:00:00Z');
-  const events=data.events.filter(e=>e.at>=since && e.at<=NOW);
-  const human=communicationRows().filter(m=>m.direction==='out'&&!m.automated&&m.at>=since&&m.at<=NOW);
-  const rows=AGENTS.filter(a=>!ui.agent||ui.agent===a).map(a=>{
-    const ownedEvents=events.filter(e=>e.owner===a);
-    const assigned=new Set(ownedEvents.filter(e=>e.kind==='assigned').map(e=>e.lead));
-    const scheduled=new Set(ownedEvents.filter(e=>e.kind==='scheduled').map(e=>e.lead)).size;
-    const starts=new Set(ownedEvents.filter(e=>e.kind==='started').map(e=>e.lead));
-    const converted=[...assigned].filter(id=>starts.has(id)).length;
-    const rate=assigned.size?Math.round(converted*100/assigned.size)+'%':'&ndash;';
-    const outreach=human.filter(m=>m.actor===a);
-    return `<tr><td><button class="agent-link" data-team="${safe(a)}">${safe(a)}</button></td><td>${assigned.size}</td><td>${outreach.filter(m=>m.kind==='sms').length}</td><td>${outreach.filter(m=>m.kind==='email').length}</td><td>${scheduled}</td><td>${starts.size}</td><td>${rate}</td></tr>`;
-  }).join('');
-  return `${header('Reports',agentFilter())}<section class="list-panel team-panel"><div class="panel-head"><h2>Agent performance</h2><label class="select-wrap"><span class="sr">Report period</span><select id="report-period">${[1,7,30,90].map(n=>`<option value="${n}" ${ui.period===n?'selected':''}>${n===1?'Today':`Last ${n} days`}</option>`).join('')}</select>${ico('ChevronDown',14)}</label></div><div class="table-scroll"><table><thead><tr><th>Agent</th><th>Assigned</th><th>SMS sent</th><th>Emails sent</th><th>Scheduled</th><th>Starts</th><th title="Share of leads assigned in this period that also started with this agent during the period">Conversion</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
-}
-
-function activityLog(){
-  const all=[...data.events,...communicationRows()].reverse().filter(e=>{
-    const l=leadBy(e.lead);
-    return (!ui.agent || e.actor===ui.agent || (e.owner||l.owner)===ui.agent) && (ui.auditChannel==='all'||ui.auditChannel===e.kind);
-  }).sort((a,b)=>b.at-a.at);
-  const lastPage=Math.max(0,Math.ceil(all.length/pageSize)-1);
-  ui.auditPage=Math.min(ui.auditPage,lastPage);
-  const start=ui.auditPage*pageSize;
-  const rows=all.slice(start,start+pageSize).map(e=>{
-    const l=leadBy(e.lead), channel=['sms','email'].includes(e.kind)?e.kind:'overview';
-    return `<tr><td><button class="person" data-open="${l.id}" data-tab="${channel}"><strong>${safe(l.name)}</strong><small>${safe(l.chart)}</small></button></td><td>${safe(e.detail)}</td><td>${safe(e.actor)}</td><td>${dayLabel(new Date(e.at).toISOString().slice(0,10))}<small class="subline">${timeLabel(e.at)}</small></td></tr>`;
-  }).join('');
-  return `${header('Activity log',agentFilter())}<section class="list-panel"><div class="panel-head"><h2>CRM activity</h2><label class="select-wrap"><span class="sr">Activity type</span><select id="audit-channel">${[['all','All activity'],['sms','SMS'],['email','Email'],['assigned','Assignments']].map(([v,label])=>`<option value="${v}" ${ui.auditChannel===v?'selected':''}>${label}</option>`).join('')}</select>${ico('ChevronDown',14)}</label></div><div class="table-scroll"><table><thead><tr><th>Lead</th><th>Activity</th><th>Performed by</th><th>When</th></tr></thead><tbody>${rows}</tbody></table></div>${rows?'':'<div class="empty"><strong>No activity in this view</strong></div>'}<div class="list-foot"><span>${all.length?`${start+1} to ${Math.min(start+pageSize,all.length)} of ${all.length}`:'0 entries'}</span><div><button class="pager" aria-label="Previous activity page" data-audit-step="-1" ${ui.auditPage===0?'disabled':''}>${ico('ChevronLeft',16)}</button><button class="pager" aria-label="Next activity page" data-audit-step="1" ${ui.auditPage===lastPage?'disabled':''}>${ico('ChevronRight',16)}</button></div></div></section>`;
-}
-
-function openAssignment(id){
-  const l=leadBy(id);
-  if(ui.role!=='admin'||!l)return;
-  const dialog=byId('assign-dialog');
-  const choices=AGENTS.filter(a=>a!==l.owner).map(a=>`<option value="${safe(a)}">${safe(a)} (${agentLoad(a).active} in progress)</option>`).join('');
-  dialog.innerHTML=`<h2 id="assign-title">${l.owner?'Reassign':'Assign'} ${safe(l.name)}</h2><form id="assignment-form" data-lead="${l.id}"><label>Agent<select name="agent" required><option value="">Choose an agent</option>${choices}</select></label><div class="dialog-actions"><button type="button" class="button" data-cancel-assign>Cancel</button><button class="button primary" type="submit">Assign lead</button></div></form>`;
-  dialog.showModal();
-}
-
-function adminListeners(){
-  document.addEventListener('click',e=>{
-    const b=e.target.closest('button');
-    if(!b)return;
-    if(b.dataset.role && b.dataset.role!==ui.role){
-      ui.role=b.dataset.role; ui.bucket='active'; ui.filter='all'; ui.leadQuery=''; ui.listPage=0; ui.agent='';
-      ui.auditPage=0; ui.calendarDay=DEMO_DAY;
-      go(ui.role==='admin'?'dashboard':'workspace');
-    } else if (ui.role==='admin'){
-      if(b.dataset.assign)openAssignment(b.dataset.assign);
-      if(b.hasAttribute('data-cancel-assign'))byId('assign-dialog').close();
-      if(b.dataset.team){ui.agent=b.dataset.team;setMenu(false);applyFilter('active');window.scrollTo(0,0);}
-      if(b.dataset.auditStep){ui.auditPage+=Number(b.dataset.auditStep);render();}
+function periodControls(){return `<label class="select-wrap"><span class="sr">Reporting period</span><select id="manager-period">${[['1','Today'],['yesterday','Yesterday'],['7','Last 7 days'],['30','Last 30 days'],['60','Last 60 days'],['90','Last 90 days'],['month','This month'],['lastMonth','Last month'],['custom','Custom range']].map(([v,t])=>`<option value="${v}" ${manager.period===v?'selected':''}>${t}</option>`).join('')}</select></label>${manager.period==='custom'?`<label>From <input type="date" id="range-start" max="${manager.end}" value="${manager.start}"></label><label>To <input type="date" id="range-end" min="${manager.start}" value="${manager.end}"></label>`:''}`;}
+const metricNames={open:'Open workload',crm:'CRM Pipeline',ortho:'Ortho2 Lists',outstanding:'Outstanding actions',cleared:'Cleared today',assigned:'Assigned',starts:'Verified starts',sms:'Agent SMS',email:'Agent emails',booked:'Video booked',kept:'Video kept'};
+function teamStats(){
+  const [start,end]=periodBounds(), inPeriod=d=>d>=start&&d<=end;
+  const stats=new Map(roster.map(name=>[name,Object.fromEntries(Object.keys(metricNames).map(k=>[k,[]]))]));
+  const leads=new Map(visibleCases().map(l=>[l.id,l]));
+  const add=(owner,key,id)=>{if(stats.has(owner))stats.get(owner)[key].push(id);};
+  const report=ui.page==='reports'||ui.role==='agent'&&ui.page==='dashboard';
+  const originOK=l=>l&&(!report||!manager.source||l.source===manager.source||l.origin===manager.source);
+  for(const l of leads.values()){
+    if(!originOK(l))continue;
+    if(openStages.includes(l.bucket)){add(l.owner,'open',l.id);add(l.owner,l.source,l.id);}
+    for(const flag of [waiting(l,'sms'),waiting(l,'email'),due(l)])if(flag)add(l.owner,'outstanding',l.id);
+    for(const ch of ['email','sms'])for(const m of l[ch]){
+      if(m.direction==='out'&&!m.automated&&inPeriod(new Date(m.at).toISOString().slice(0,10)))add(m.actor,ch,l.id);
     }
-  });
-  document.addEventListener('change',e=>{
-    if(ui.role!=='admin')return;
-    if(e.target.id==='agent-scope'){ui.agent=e.target.value;ui.listPage=0;ui.auditPage=0;render();}
-    if(e.target.id==='report-period'){ui.period=Number(e.target.value);render();}
-    if(e.target.id==='audit-channel'){ui.auditChannel=e.target.value;ui.auditPage=0;render();}
-  });
-  document.addEventListener('submit',e=>{
-    if(e.target.id!=='assignment-form')return;
-    e.preventDefault();
-    if(ui.role!=='admin')return;
-    const l=leadBy(e.target.dataset.lead), owner=new FormData(e.target).get('agent');
-    if(!l||!AGENTS.includes(owner)||owner===l.owner)return;
-    const prior=l.owner;
-    l.owner=owner;
-    track(l,'assigned',prior?`Reassigned from ${prior} to ${owner}`:`Assigned to ${owner}`);
-    byId('assign-dialog').close();
-    persist();render();
-    if(byId('record').open)drawRecord();
-    toast(`Assigned to ${owner}`);
-  });
+  }
+  for(const e of data.events){
+    if(!originOK(leads.get(e.lead)))continue;
+    const eventDay=new Date(e.at).toISOString().slice(0,10);
+    if(e.kind==='cleared'&&eventDay===DEMO_DAY)add(e.owner,'cleared',e.lead);
+    if(!inPeriod(eventDay))continue;
+    if(e.kind==='assigned')add(e.owner,'assigned',e.lead);
+    if(e.kind==='started'&&e.verified)add(e.owner,'starts',e.lead);
+  }
+  for(const c of data.calls)if(originOK(leads.get(c.lead))&&isVideo(c)&&inPeriod(c.day)){add(c.owner,'booked',c.lead);if(c.kept)add(c.owner,'kept',c.lead);}
+  for(const row of stats.values())for(const key of ['starts','assigned'])row[key]=[...new Set(row[key])];
+  return stats;
 }
-
-adminListeners();
-render();
+function metricLink(agent,key,n){return n?`<button class="agent-link" data-stat="${key}" data-owner="${safe(agent)}">${n}</button>`:'0';}
+function teamTable(performance){
+  const stats=teamStats();
+  const keys=performance?['assigned','starts','sms','email','booked','kept','outstanding']:['open','crm','ortho','outstanding','cleared'];
+  const sort=keys.includes(manager.sort)||manager.sort==='name'?manager.sort:keys[0];
+  const names=roster.filter(a=>a.toLowerCase().includes(manager.query.toLowerCase()));
+  names.sort((a,b)=>(manager.desc?-1:1)*(sort==='name'?a.localeCompare(b):stats.get(a)[sort].length-stats.get(b)[sort].length)||a.localeCompare(b));
+  const ranking=[...roster].sort((a,b)=>stats.get(b).starts.length-stats.get(a).starts.length||a.localeCompare(b));
+  const start=Math.min(manager.page,Math.max(0,Math.ceil(names.length/25)-1))*25;
+  const headings=['name',...keys].map(k=>`<th aria-sort="${sort===k?(manager.desc?'descending':'ascending'):'none'}"><button data-sort="${k}">${metricNames[k]||'Agent'} ${sort===k?(manager.desc?'↓':'↑'):''}</button></th>`).join('');
+  const total=key=>[...stats.values()].reduce((sum,row)=>sum+row[key].length,0);
+  return `<div class="table-scroll"><table><thead><tr>${headings}</tr></thead><tbody><tr class="total-row"><td>Team total</td>${keys.map(k=>`<td>${metricLink('',k,total(k))}</td>`).join('')}</tr>
+  ${names.slice(start,start+25).map(a=>{const row=stats.get(a),rank=ranking.indexOf(a)+1;
+    return `<tr><td><button class="agent-link" data-team="${safe(a)}">${safe(a)}</button>${performance&&rank<=3&&row.starts.length?`<small class="subline">#${rank} by verified starts</small>`:performance&&rank===roster.length?'<small class="subline">Lowest verified starts · tied</small>':''}</td>${keys.map(k=>`<td>${metricLink(a,k,row[k].length)}</td>`).join('')}</tr>`;}).join('')}</tbody></table></div>
+  <div class="list-foot"><span>${names.length?start+1:0}–${Math.min(start+25,names.length)} of ${names.length} agents</span><div><button class="pager" data-team-step="-1" ${start===0?'disabled':''} aria-label="Previous agents">‹</button><button class="pager" data-team-step="1" ${start+25>=names.length?'disabled':''} aria-label="Next agents">›</button></div></div>`;
+}
+function performanceView(personal){
+  const title=personal?'Performance':'Team performance';
+  const scope=`<select id="performance-origin" aria-label="Performance source"><option value="">Both sources</option>${Object.entries(origins).map(([v,n])=>`<option value="${v}" ${manager.source===v?'selected':''}>${n}</option>`).join('')}${Object.entries(origins).map(([key,name])=>`<optgroup label="${name}">${[...new Set(visibleCases().filter(l=>l.source===key).map(l=>l.origin))].sort().map(origin=>`<option value="${safe(origin)}" ${manager.source===origin?'selected':''}>${safe(origin)}</option>`).join('')}</optgroup>`).join('')}</select>`;
+  const head=header(title)+`<div class="manager-tools">${periodControls()}${scope}</div>`;
+  if(personal){
+    const stats=teamStats(),row=stats.get(AGENT),rank=1+[...stats.values()].filter(v=>v.starts.length>row.starts.length).length;
+    return head+`<section class="panel"><div class="panel-head"><h2>${safe(AGENT)}</h2><span>Rank ${rank} of ${roster.length} by verified starts</span></div><div class="personal-stats">${['assigned','starts','sms','email','booked','kept','outstanding'].map(k=>`<div><small>${metricNames[k]}</small><strong>${metricLink(AGENT,k,row[k].length)}</strong></div>`).join('')}</div></section>`;
+  }
+  return head+teamPanel(true);
+}
+function teamPanel(performance){return `<section class="list-panel team-panel"><div class="panel-head"><h2>${performance?'Agent performance':'Agent workload'}</h2><input id="team-search" placeholder="Find an agent" aria-label="Find an agent" value="${safe(manager.query)}"></div><div id="team-table">${teamTable(performance)}</div></section>`;}
+function adminDashboard(){return header('Manager dashboard')+queuePanel(true)+teamPanel(false)+requestPanel();}
+function unassignedQueue(){return header('Intake')+queuePanel();}
+function reportsPage(){return performanceView(false);}
+function activityLog(){
+  const events=[...data.events,...communicationRows()].filter(e=>canView(leadBy(e.lead))&&(!ui.agent||e.actor===ui.agent||e.owner===ui.agent)).sort((a,b)=>b.at-a.at);
+  const start=Math.min(ui.auditPage,Math.max(0,Math.ceil(events.length/25)-1))*25;
+  return header('Activity log',agentFilter())+`<section class="list-panel"><div class="table-scroll"><table><thead><tr><th>Lead</th><th>Activity</th><th>Performed by</th><th>When</th></tr></thead><tbody>${events.slice(start,start+25).map(e=>`<tr><td>${leadButton(leadBy(e.lead))}</td><td>${safe(e.detail)}</td><td>${safe(e.actor)}</td><td>${dayLabel(new Date(e.at).toISOString().slice(0,10))}</td></tr>`).join('')}</tbody></table></div><div class="list-foot"><span>${events.length?start+1:0}–${Math.min(start+25,events.length)} of ${events.length}</span><div><button class="pager" data-audit-step="-1" ${!start?'disabled':''}>‹</button><button class="pager" data-audit-step="1" ${start+25>=events.length?'disabled':''}>›</button></div></div></section>`;
+}
+function requestPanel(){const requests=data.requests.filter(r=>r.type==='admin'&&!r.closed);return requests.length?`<section class="list-panel team-panel"><div class="panel-head"><h2>Requests for admin</h2></div>${requests.map(r=>`<div class="booked">${leadButton(leadBy(r.lead))}<span>${safe(r.body)}</span><button class="small-link" data-resolve="${r.id}">Mark resolved</button></div>`).join('')}</section>`:'';}
+function templatesPage(){
+  return header('Shared templates')+`<section class="list-panel"><div class="panel-head"><h2>Messaging templates</h2><button class="button" data-edit-template="new">Add template</button></div><table><thead><tr><th>Name</th><th>Channel</th><th>Language</th><th></th></tr></thead><tbody>${data.templates.map(t=>`<tr><td>${safe(t.name)}</td><td>${safe(t.kind==='invite'?'Calendar invite':chanName[t.kind])}</td><td>${t.lang==='es'?'Spanish':'English'}</td><td><button class="small-link" data-edit-template="${safe(t.id)}">Edit</button></td></tr>`).join('')}</tbody></table></section>`;
+}

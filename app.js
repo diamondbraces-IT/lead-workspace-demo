@@ -1,24 +1,26 @@
 'use strict';
 let data=prepareWorkspace(loadData());
-const ui={role:'agent',page:'workspace',agent:'',period:7,auditPage:0,auditChannel:'all',bucket:'active',filter:'all',leadQuery:'',listPage:0,calendarDay:DEMO_DAY,record:null,tab:'overview',move:false,editNote:null};
+const ui={role:'agent',page:'workspace',source:'crm',reason:'',agent:'',period:7,auditPage:0,auditChannel:'all',bucket:'active',filter:'all',leadQuery:'',listPage:0,calendarDay:DEMO_DAY,record:null,tab:'overview',move:false,editNote:null};
 const byId=id=>document.getElementById(id);
 const leadBy=id=>data.leads.find(l=>l.id===Number(id));
 const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ico=(name,size=18)=>`<svg aria-hidden="true" class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${iconShapes[name]||''}</svg>`;
 const avatar=l=>`<span class="avatar shade${l.id%5}" aria-hidden="true">${safe(initials(l.name))}</span>`;
-const navItems=[['workspace','PanelsTopLeft','Workspace'],['dashboard','LayoutDashboard','Dashboard'],['calendar','CalendarDays','Calendar']];
+const navItems=[['workspace','PanelsTopLeft','Workspace'],['dashboard','LayoutDashboard','Performance'],['calendar','CalendarDays','Calendar']];
 const filterTitles={sms:'Unanswered SMS',email:'Unanswered email',due:'Due for review',responsive:'Responsive',silent:'Unresponsive 72h+'};
 const chanName={due:'Due dates',sms:'SMS',email:'Email'};
-const pageSize=10;
+let pageSize=25;
+const selectedLeads=new Set();
 const prefersReducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const tabSizeObserver=new ResizeObserver(()=>positionTabIndicator());
 const compactScreen=matchMedia('(max-width: 720px)');
-const sortedCalls=day=>data.calls.filter(c=>c.day===day && scopeLeads().some(l=>l.id===c.lead)).sort((a,b)=>a.time.localeCompare(b.time));
+const sortedCalls=day=>data.calls.filter(c=>c.day===day && (ui.role==='admin'?(!ui.agent||ui.agent===c.owner):c.owner===AGENT)).sort((a,b)=>a.time.localeCompare(b.time));
 const clockTime=t=>timeLabel(Date.parse(DEMO_DAY+'T'+t+':00Z'));
 function toast(msg){const t=byId('toast');const host=document.querySelector('dialog[open]')||document.body;if(t.parentElement!==host)host.append(t);t.textContent=msg;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),2700);}
 function persist(){try{localStorage.setItem(STORAGE,JSON.stringify(data));}catch{toast('Changes are available for this session.');}}
-function go(page){setMenu(false);ui.page=page;render();window.scrollTo({top:0,behavior:'instant'});}
+function go(page){setMenu(false);selectedLeads.clear();ui.page=page;render();window.scrollTo({top:0,behavior:'instant'});}
 function applyFilter(bucket,filter='all'){
+  selectedLeads.clear();
   const sameBucket=ui.page==='workspace'&&ui.bucket===bucket;
   const changed=ui.filter!==filter||ui.listPage!==0;
   if(bucket!==ui.bucket)ui.leadQuery='';
@@ -65,18 +67,18 @@ function bucketCard(bucket,leads){
   let numbers='';
   if(id==='active'){
     const quiet=leads.filter(stale).length, responsive=leads.length-quiet;
-    numbers=count('responsive',responsive+' responsive active leads',responsive,'responsive-number')+'<span class="metric-split"></span>'+count('silent',quiet+' unresponsive for 72 hours',quiet,'silent-number');
+    numbers=count('all',leads.length+' total active leads',leads.length,'active-total')+'<span class="metric-split"></span>'+count('responsive',responsive+' responsive active leads',responsive,'responsive-number')+'<span class="metric-split"></span>'+count('silent',quiet+' unresponsive for 72 hours',quiet,'silent-number');
   }else if(!isTrash){
     numbers=count('all',`Show ${leads.length} ${label} leads`,leads.length);
   }
   const signals=(dates?['sms','email','due']:['sms','email']).map(kind=>{
     const n=leads.filter(l=>matchesFilter(l,kind)).length;
     const title=kind==='due'?`${label}: ${n} due for review`:`${label}: ${n} with unanswered ${chanName[kind]}`;
-    const pillLabel=kind==='due'?'Due':chanName[kind];
+    const pillLabel=(kind==='due'?'Due':chanName[kind])+' '+n;
     return statusPill(pillLabel,n>0,title,`data-bucket="${id}" data-filter="${kind}"`);
   }).join('');
   return `<div class="bucket-metric ${id} ${selected?'selected':''}">
-    <button class="metric-select" data-bucket="${id}" aria-pressed="${selected}" aria-label="View ${label} bucket"${isTrash?` title="Trash: ${leads.length} ineligible leads"`:''}>${heading}</button>
+    <button class="metric-select" data-bucket="${id}" aria-pressed="${selected}" aria-label="View ${label} bucket"${isTrash?` title="Closed: ${leads.length} leads"`:''}>${heading}</button>
     ${numbers?`<div class="metric-numbers">${numbers}</div>`:''}<div class="metric-signals">${signals}</div>
   </div>`;
 }
@@ -95,9 +97,6 @@ function leadButton(lead, withAvatar=false){
   return `<button class="person" data-open="${lead.id}">${withAvatar?avatar(lead):''}<span class="person-details"><strong>${safe(lead.name)}</strong><small>${safe(lead.chart)}</small></span></button>`;
 }
 function leadRow(lead,stage,allAgents,useVisit){
-  const activity=lastActivity(lead);
-  const ago=elapsed(activity.at);
-  const owner=safe(allAgents?lead.owner:lead.address);
   const age=daysOld(lead.entered);
   const date=useVisit?lead.appointment:stage.dates?lead.due:lead.submitted;
   const timing=stage.id==='active'?`${age} ${age===1?'day':'days'}`:date?dayLabel(date):'No date';
@@ -111,24 +110,25 @@ function leadRow(lead,stage,allAgents,useVisit){
     return statusPill(chanName[channel],pending,title,`data-open="${lead.id}" data-tab="${channel}"`);
   }).join('');
   return `<tr>
-    <td>${leadButton(lead,true)}<small class="mobile-detail lead-location">${owner}</small></td>
-    <td class="lead-place">${owner}</td>
-    <td>${timingPill}<small class="mobile-detail">${safe(activity.detail)} &middot; ${ago}</small></td>
-    <td class="lead-activity">${safe(activity.detail)}<small>${ago}</small></td>
+    <td class="select-cell"><input type="checkbox" data-select-lead="${lead.id}" aria-label="Select ${safe(lead.name)}"></td>
+    <td>${leadButton(lead,true)}<small class="origin-detail">${safe(lead.origin)}${allAgents?' · '+safe(lead.owner):''}</small>${duplicateOf(lead)?'<small class="attention">Possible duplicate</small>':''}</td>
+    <td>${timingPill}</td>
+    <td class="lead-activity">${safe(nextAction(lead))}</td>
     <td class="lead-contact"><div class="contact-pair">${contacts}</div></td>
+    <td class="row-tools"><div class="row-actions"><button data-open="${lead.id}" title="Preview">Preview</button><button class="readiness ${treatmentState(lead)==='Plan ready'?'ready':''}" data-open="${lead.id}" data-tab="hub" title="${treatmentState(lead)}">Treatment</button><button class="more-btn" data-more="${lead.id}" aria-label="More actions for ${safe(lead.name)}">•••</button></div></td>
   </tr>`;
 }
 function timingFor(stage){
   const visit=stage.id==='scheduled'&&ui.filter!=='due';
   if(visit)return {key:'appointment',heading:'Visit date',order:'Nearest visit first',visit};
   if(stage.dates)return {key:'due',heading:'Due date',order:'Earliest review first',visit};
-  return {key:'submitted',heading:stage.id==='active'?'Time in bucket':'Submitted',order:'Oldest submission first',visit};
+  return {key:'submitted',heading:stage.id==='active'?'Time in bucket':'Submitted',order:stage.id==='active'?'Rebooking first, then oldest':'Oldest submission first',visit};
 }
 function leadResults(stage,leads){
   const timing=timingFor(stage);
   const query=ui.leadQuery.trim().toLowerCase();
-  const rows=leads.filter(l=>matchesFilter(l,ui.filter)&&(!query||[l.name,l.chart].some(v=>v.toLowerCase().includes(query))));
-  rows.sort((a,b)=>(a[timing.key]||'9999').localeCompare(b[timing.key]||'9999')||a.id-b.id);
+  const rows=leads.filter(l=>matchesFilter(l,ui.filter)&&leadMatches(l,query));
+  rows.sort((a,b)=>(stage.id==='active'?Number(!!b.rebook)-Number(!!a.rebook):0)||(a[timing.key]||'9999').localeCompare(b[timing.key]||'9999')||a.id-b.id);
   const max=Math.max(0,Math.ceil(rows.length/pageSize)-1);
   ui.listPage=Math.max(0,Math.min(ui.listPage,max));
   const start=ui.listPage*pageSize;
@@ -139,8 +139,8 @@ function leadResults(stage,leads){
   }).join('');
   const allAgents=ui.role==='admin'&&!ui.agent;
   const empty=query?'No leads match your search':ui.filter==='all'?'No leads in this bucket':'No leads match this filter';
-  return `<div class="lead-grid"><table aria-label="${safe(stage.name)}">
-    <thead><tr><th scope="col" class="lead-name">Lead</th><th scope="col" class="lead-place">${allAgents?'Agent':'Location'}</th><th scope="col" class="lead-time">${timing.heading}</th><th scope="col" class="lead-activity">Last activity</th><th scope="col" class="lead-contact">Contact</th></tr></thead>
+  return `<div id="batch-bar"></div><div class="lead-grid"><table aria-label="${safe(stage.name)}">
+    <thead><tr><th class="select-cell"><input type="checkbox" data-select-page aria-label="Select all on this page"></th><th scope="col" class="lead-name">Lead</th><th scope="col" class="lead-time">${timing.heading}</th><th scope="col" class="lead-activity">Next action</th><th scope="col" class="lead-contact">Contact</th><th class="row-tools">Actions</th></tr></thead>
     <tbody>${rows.slice(start,start+pageSize).map(l=>leadRow(l,stage,allAgents,timing.visit)).join('')}</tbody>
   </table>${rows.length?'':`<div class="empty">${ico('Inbox',22)}<strong>${empty}</strong></div>`}</div>
   <footer class="list-foot">
@@ -149,13 +149,14 @@ function leadResults(stage,leads){
       ${pages}
       <button class="pager" data-lead-page="${ui.listPage+1}" ${ui.listPage===max?'disabled':''} aria-label="Next page">${ico('ChevronRight',15)}</button>
     </nav>`:''}
-    <span role="status">${rows.length?`${start+1}&ndash;${Math.min(start+pageSize,rows.length)} of ${rows.length} leads`:'0 leads'}</span>
+    <label class="page-size"><select aria-label="Rows per page" id="page-size">${[25,50,75].map(n=>`<option ${n===pageSize?'selected':''}>${n}</option>`).join('')}</select> per page</label><span role="status">${rows.length?`${start+1}&ndash;${Math.min(start+pageSize,rows.length)} of ${rows.length} leads`:'0 leads'}</span>
   </footer>`;
 }
 function refreshLeadResults(animate=false){
   const stage=buckets.find(b=>b.id===ui.bucket);
   const results=byId('lead-results');
-  results.innerHTML=leadResults(stage,scopeLeads().filter(l=>l.bucket===stage.id));
+  results.innerHTML=leadResults(stage,workspaceLeads().filter(l=>l.bucket===stage.id));
+  syncSelection();
   if(animate)results.querySelector('.lead-grid').classList.add('table-enter');
 }
 function positionTabIndicator(smooth=false){
@@ -185,7 +186,7 @@ function listPanel(stage,leads){
     </div>
     <div id="lead-panel" role="tabpanel" aria-labelledby="lead-tab-${ui.filter}">
       <div class="board-tools">
-        <label class="bucket-search">${ico('Search',15)}<input id="bucket-query" type="search" aria-label="Search this bucket by name or chart number" placeholder="Search leads" value="${safe(ui.leadQuery)}" autocomplete="off"></label>
+        <label class="bucket-search">${ico('Search',15)}<input id="bucket-query" type="search" aria-label="Search this bucket" placeholder="Search leads" value="${safe(ui.leadQuery)}" autocomplete="off"></label>
         <span class="sort">${ico('ArrowUpDown',14)}<span id="lead-order">${timingFor(stage).order}</span></span>
       </div>
       <div id="lead-results">${leadResults(stage,leads)}</div>
@@ -197,7 +198,7 @@ function activity(){
   const values=Array.from({length:7},(_,i)=>outgoing.filter(m=>new Date(m.at).toISOString().slice(0,10)===dayFrom(i-6)).length);const total=values.reduce((a,b)=>a+b,0);const max=Math.max(...values,1);
   return `<section class="activity-card" aria-label="Outreach this week"><div class="activity-head"><span class="panel-icon">${ico('Activity',18)}</span><h2>Weekly outreach</h2></div><div class="activity-values"><strong>${total}</strong><span>agent messages</span></div><div class="bars" aria-label="Daily agent messages">${values.map((v,i)=>`<div class="bar-slot" title="${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][i]}: ${v} messages"><div class="bar-track"><i style="--bar:${100*v/max}%"></i></div><small>${['M','T','W','T','F','S','S'][i]}</small></div>`).join('')}</div></section>`;
 }
-function callRow(c){const l=leadBy(c.lead);return `<button class="call-row" data-open="${l.id}" data-tab="calendar"><span class="call-symbol">${ico('Video',17)}</span><span><strong>${l.name}</strong><small>${safe(c.kind)}${ui.role==='admin'?` &middot; ${safe(l.owner||'Unassigned')}`:''}</small></span><time>${clockTime(c.time)}</time></button>`;}
+function callRow(c){const l=leadBy(c.lead);return `<button class="call-row" data-open="${l.id}" data-tab="calendar"><span class="call-symbol">${ico('Video',17)}</span><span><strong>${safe(l.name)}</strong><small>${safe(c.kind)}${ui.role==='admin'?` &middot; ${safe(l.owner||'Unassigned')}`:''}</small></span><time>${clockTime(c.time)}</time></button>`;}
 function searchTrigger(){
   return `<button class="search-trigger" data-action="find" aria-label="Search leads" aria-keyshortcuts="/">${ico('Search',15)}<span>Find a lead</span><kbd aria-hidden="true">/</kbd></button>`;
 }
@@ -210,24 +211,22 @@ function header(title,control='',context=''){
   </header>`;
 }
 function workspace(){
-  const leads=scopeLeads();
+  const leads=workspaceLeads();
   const stage=buckets.find(b=>b.id===ui.bucket);
   const summary=buckets.map(b=>bucketCard(b,leads.filter(l=>l.bucket===b.id))).join('');
   const count=`${leads.length} assigned ${leads.length===1?'lead':'leads'}`;
   return `${header('Lead workspace',ui.role==='admin'?agentFilter():'',count)}
+    <div class="source-bar"><div class="source-switch" aria-label="Work source">${Object.entries(origins).map(([id,label])=>`<button data-source="${id}" aria-pressed="${ui.source===id}">${label}</button>`).join('')}</div>${ui.source==='ortho'?`<select id="list-reason" aria-label="Ortho2 list"><option value="">All assigned lists</option>${listReasons.map(r=>`<option ${ui.reason===r?'selected':''}>${r}</option>`).join('')}</select>`:''}</div>
     <section class="bucket-strip" aria-label="Lead buckets">${summary}</section>
     ${listPanel(stage,leads.filter(l=>l.bucket===stage.id))}`;
 }
-function dashboard(){
-  const leads=scopeLeads();
-  const ranks=AGENTS.map(n=>[n,data.leads.filter(l=>l.owner===n&&l.bucket==='started').length]).sort((a,b)=>b[1]-a[1]);
-  return `${header('Dashboard')}<div class="dash-metrics">${[['Assigned leads',leads.length],['Scheduled',leads.filter(l=>l.bucket==='scheduled').length],['Treatment starts',leads.filter(l=>l.bucket==='started').length]].map(([name,v])=>`<div class="panel metric"><span>${name}</span><strong>${v}</strong></div>`).join('')}</div><div class="work-grid"><section class="panel ranking"><div class="panel-head"><h2>Agent ranking</h2><span class="sort">Treatment starts</span></div>${ranks.map(([n,v],i)=>`<div class="rank-row ${n===AGENT?'self':''}"><span>${i+1}</span><b>${n}${n===AGENT?' (you)':''}</b><strong>${v}</strong></div>`).join('')}</section><aside>${activity()}</aside></div>`;
-}
+function dashboard(){return performanceView(true);}
 function calendar(){const calls=sortedCalls(ui.calendarDay);
-  return `${header('Calendar',ui.role==='admin'?agentFilter():'')}<section class="panel cal-panel"><div class="panel-head"><h2>${dayLabel(ui.calendarDay,{weekday:'long',month:'long',day:'numeric'})}</h2><div class="cal-controls"><button class="pager" data-day="-1" aria-label="Previous day">${ico('ChevronLeft',16)}</button><button class="button" data-day="today">Today</button><button class="pager" data-day="1" aria-label="Next day">${ico('ChevronRight',16)}</button></div></div>${calls.length?calls.map(callRow).join(''):'<div class="empty">'+ico('CalendarCheck',28)+'<strong>No calls scheduled</strong><span>Open a lead to schedule a demo call.</span></div>'}</section>`;
+  return `${header('Calendar',ui.role==='admin'?agentFilter():'')}<section class="panel cal-panel"><div class="panel-head"><h2>${dayLabel(ui.calendarDay,{weekday:'long',month:'long',day:'numeric'})}</h2><div class="cal-controls"><button class="pager" data-day="-1" aria-label="Previous day">${ico('ChevronLeft',16)}</button><button class="button" data-day="today">Today</button><button class="pager" data-day="1" aria-label="Next day">${ico('ChevronRight',16)}</button></div></div> ${calendarAvailability()}
+${calls.length?calls.map(callRow).join(''):'<div class="empty">'+ico('CalendarCheck',28)+'<strong>No calls scheduled</strong><span>Open a lead to schedule a demo call.</span></div>'}</section>`;
 }
 function navButton([id,icon,name]){
-  const count=id==='unassigned'?data.leads.filter(l=>!l.owner).length:0;
+  const count=id==='unassigned'?incoming().length:0;
   const current=ui.page===id;
   return `<button class="navbtn ${current?'on':''}" data-nav="${id}" ${current?'aria-current="page"':''} title="${safe(name)}" aria-label="${safe(name)}${count?' ('+count+')':''}">${ico(icon,17)}<span class="nav-name">${name}</span>${count?`<span class="nav-total">${count}</span>`:''}</button>`;
 }
@@ -245,16 +244,16 @@ function render(animateTable=false){
   roleLink.setAttribute('aria-label',destination);
   roleLink.innerHTML=ico(admin?'UserRound':'ShieldCheck',17)+`<span class="nav-name">${destination}</span>`;
   byId('profile-name').textContent=admin?'Administrator':AGENT;
-  byId('profile-initials').textContent=admin?'AD':initials(AGENT);
+  byId('profile-initials').innerHTML=admin?'AD':'<img src="assets/demo-agent.jpg" alt="" width="30" height="30">';
   byId('workspace-role').textContent=admin?'CRM admin':'CRM agent';
   document.body.classList.toggle('workspace-view',ui.page==='workspace');
-  const pages={workspace,dashboard:admin?adminDashboard:dashboard,calendar,unassigned:unassignedQueue,reports:reportsPage,activity:activityLog};
+  const pages={workspace,dashboard:admin?adminDashboard:dashboard,calendar,unassigned:unassignedQueue,reports:reportsPage,activity:activityLog,templates:templatesPage};
   const enteringWorkspace=ui.page==='workspace'&&!byId('lead-results');
   tabSizeObserver.disconnect();
   byId('content').innerHTML=pages[ui.page]();
   const tabs=byId('lead-tabs');
   if(tabs){
-    positionTabIndicator();
+    syncSelection();positionTabIndicator();
     tabSizeObserver.observe(tabs);
     tabs.querySelectorAll('[role="tab"]').forEach(tab=>tabSizeObserver.observe(tab));
     if(animateTable||enteringWorkspace)byId('lead-results').querySelector('.lead-grid').classList.add('table-enter');
@@ -285,15 +284,22 @@ function updateRailToggle(){
   toggle.innerHTML=ico(mobile?'X':collapsed?'ChevronRight':'ChevronLeft',15);
 }
 
+let searchPage=0;
 function showSearch(){
-  const f=byId('finder');f.setAttribute('aria-label','Find a lead');f.innerHTML=`<div class="find-top">${ico('Search',21)}<input id="query" placeholder="Search by name or chart number" aria-label="Search by name or chart number" autocomplete="off"><button class="icon-btn" data-action="close-find" aria-label="Close search">${ico('X',18)}</button></div><div id="results"></div>`;
+  if(document.body.classList.contains('portal-view'))return;searchPage=0;
+  const f=byId('finder');f.setAttribute('aria-label','Find a lead');f.innerHTML=`<div class="find-top">${ico('Search',21)}<input id="query" placeholder="Name, DOB, phone, email or chart" aria-label="Name, DOB, phone, email or chart" autocomplete="off"><button class="icon-btn" data-action="close-find" aria-label="Close search">${ico('X',18)}</button></div><div id="results"></div>`;
   f.showModal();searchResults('');byId('query').focus();
 }
-function searchResults(q){const str=q.toLowerCase().trim();const found=data.leads.filter(canView).filter(l=>(l.name+' '+l.chart).toLowerCase().includes(str)).slice(0,8);byId('results').innerHTML=found.map(l=>`<button class="result" data-open="${l.id}">${avatar(l)}<span><b>${l.name}</b><small>${l.chart}</small></span><em>${l.owner?bucketName(l.bucket):'Unassigned'}</em></button>`).join('')||'<p class="quiet">No matching leads.</p>';}
+function searchResults(q){
+  const found=data.leads.filter(canView).filter(l=>leadMatches(l,q));
+  const max=Math.max(0,Math.ceil(found.length/pageSize)-1);searchPage=Math.min(max,Math.max(0,searchPage));const start=searchPage*pageSize;
+  const pager=max?`<div class="list-foot"><span>${start+1}–${Math.min(start+pageSize,found.length)} of ${found.length}</span><div><button class="pager" data-search-step="-1" ${!start?'disabled':''} aria-label="Previous results">‹</button><button class="pager" data-search-step="1" ${searchPage===max?'disabled':''} aria-label="Next results">›</button></div></div>`:'';
+  byId('results').innerHTML=`<div class="result-count">${found.length} matching leads</div>`+found.slice(start,start+pageSize).map(l=>`<button class="result" data-open="${l.id}">${avatar(l)}<span><b>${safe(l.name)}</b><small>${safe(l.chart||l.origin)}</small></span><em>${l.owner?bucketName(l.bucket):'Unassigned'}</em></button>`).join('')+pager;
+}
 document.addEventListener('input',e=>{
-  if(e.target.id==='query')searchResults(e.target.value);
+  if(e.target.id==='query'){searchPage=0;searchResults(e.target.value);}
   if(e.target.id==='bucket-query'){
-    ui.leadQuery=e.target.value;
+    selectedLeads.clear();ui.leadQuery=e.target.value;
     ui.listPage=0;
     refreshLeadResults();
   }
@@ -311,6 +317,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!document.querySelector('dialog[open]')&&!e.ctrlKey&&!e.metaKey&&!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)){e.preventDefault();showSearch();}});
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.searchStep){searchPage+=Number(b.dataset.searchStep);searchResults(byId('query').value);return;}
   if(b.dataset.nav){go(b.dataset.nav);return;}
   if(b.dataset.bucket){
     applyFilter(b.dataset.bucket,b.dataset.filter||'all');
@@ -321,7 +328,7 @@ document.addEventListener('click',e=>{
   if(b.hasAttribute('data-lead-page')){
     const page=Number(b.dataset.leadPage);
     if(ui.listPage===page)return;
-    ui.listPage=page;
+    selectedLeads.clear();ui.listPage=page;
     refreshLeadResults(true);
     document.querySelector('.lead-pages [aria-current="page"]')?.focus({preventScroll:true});
     return;
@@ -338,7 +345,7 @@ document.addEventListener('click',e=>{
     case 'close-find':byId('finder').close();break;
     case 'reset':setMenu(false);byId('confirm-reset').showModal();break;
     case 'cancel-reset':byId('confirm-reset').close();break;
-    case 'confirm-reset':data=prepareWorkspace(sampleData());ui.agent='';ui.period=7;ui.auditPage=0;ui.auditChannel='all';persist();byId('confirm-reset').close();ui.calendarDay=DEMO_DAY;ui.bucket='active';ui.filter='all';ui.leadQuery='';ui.listPage=0;go(ui.role==='admin'?'dashboard':'workspace');toast('Demo restored');break;
+    case 'confirm-reset':data=prepareWorkspace(sampleData());ui.source='crm';ui.reason='';ui.agent='';ui.period=7;ui.auditPage=0;ui.auditChannel='all';persist();byId('confirm-reset').close();ui.calendarDay=DEMO_DAY;ui.bucket='active';ui.filter='all';ui.leadQuery='';ui.listPage=0;go(ui.role==='admin'?'dashboard':'workspace');toast('Demo restored');break;
   }
 });
 for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();});

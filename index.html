@@ -10,9 +10,11 @@
   <script src="icons.js" defer></script>
   <script src="demo.js" defer></script>
   <script src="team.js" defer></script>
+  <script src="workspace-model.js" defer></script>
   <script src="app.js" defer></script>
   <script src="record.js" defer></script>
   <script src="admin.js" defer></script>
+  <script src="workflows.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#content">Skip to workspace</a>
@@ -42,6 +44,7 @@
   </div>
   <dialog class="navigation-drawer" id="navigation-drawer" aria-label="CRM navigation"></dialog>
   <dialog id="record" class="drawer"><div id="drawer-body"></div></dialog>
+  <dialog id="task-dialog" class="small-dialog" aria-labelledby="task-title"></dialog>
   <dialog id="assign-dialog" class="small-dialog" aria-labelledby="assign-title"></dialog>
   <dialog id="finder" class="find-dialog"></dialog>
   <dialog id="confirm-reset" class="small-dialog"><h2>Reset this demo?</h2><p>This restores the sample leads, messages and appointments on this device.</p><div class="dialog-actions"><button class="button" data-action="cancel-reset">Cancel</button><button class="button primary" data-action="confirm-reset">Reset demo</button></div></dialog>

@@ -5,7 +5,7 @@ const NOW = Date.parse(DEMO_DAY + 'T09:30:00Z');
 const buckets = [
   {id:'active', name:'Active Leads'}, {id:'scheduled', name:'Scheduled', dates:true},
   {id:'sfa', name:'SFA', dates:true}, {id:'followup', name:'Follow-Up', dates:true},
-  {id:'started', name:'Started', dates:true}, {id:'promo', name:'Promo'}, {id:'trash', name:'Trash'}
+  {id:'started', name:'Started', dates:true}, {id:'promo', name:'Promo'}, {id:'trash', name:'Closed'}
 ];
 const bucketName = id => buckets.find(b=>b.id===id)?.name || '';
 const dayFrom = (offset, base=DEMO_DAY) => new Date(Date.parse(base+'T12:00:00Z')+offset*DAY).toISOString().slice(0,10);
