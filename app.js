@@ -1,6 +1,6 @@
 'use strict';
 let data=prepareWorkspace(loadData());
-const ui={role:'agent',page:'workspace',source:'crm',reason:'',agent:'',period:7,auditPage:0,auditChannel:'all',bucket:'active',filter:'all',leadQuery:'',listPage:0,calendarDay:DEMO_DAY,record:null,tab:'overview',move:false,editNote:null};
+const ui={role:'agent',page:'workspace',source:'crm',reason:'',agent:'',period:7,auditPage:0,auditChannel:'all',bucket:'active',filter:'all',leadQuery:'',submissionOrder:'default',listPage:0,calendarDay:DEMO_DAY,record:null,tab:'overview',move:false,editNote:null};
 const byId=id=>document.getElementById(id);
 const leadBy=id=>data.leads.find(l=>l.id===Number(id));
 const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -35,7 +35,7 @@ function applyFilter(bucket,filter='all'){
     tab.tabIndex=selected?0:-1;
   }
   byId('lead-panel').setAttribute('aria-labelledby','lead-tab-'+filter);
-  byId('lead-order').textContent=timingFor(buckets.find(b=>b.id===bucket)).order;
+  byId('lead-order').options[0].textContent=timingFor(buckets.find(b=>b.id===bucket)).order;
   positionTabIndicator(true);
   refreshLeadResults(true);
 }
@@ -96,6 +96,18 @@ function elapsed(t){
 function leadButton(lead, withAvatar=false){
   return `<button class="person" data-open="${lead.id}">${withAvatar?avatar(lead):''}<span class="person-details"><strong>${safe(lead.name)}</strong><small>${safe(lead.chart)}</small></span></button>`;
 }
+function submissionSortControl(id, order, defaultLabel){
+  return `<select id="${id}" class="queue-order" aria-label="Queue sort order">
+    <option value="default" ${order==='default'?'selected':''}>${safe(defaultLabel)}</option>
+    <option value="oldest" ${order==='oldest'?'selected':''}>Submission date: oldest first</option>
+    <option value="newest" ${order==='newest'?'selected':''}>Submission date: newest first</option>
+  </select>`;
+}
+function bySubmission(a,b,order){
+  const left=Date.parse(a.submitted),right=Date.parse(b.submitted);
+  const missing=Number(!Number.isFinite(left))-Number(!Number.isFinite(right));
+  return missing || (order==='newest'?right-left:left-right) || a.id-b.id;
+}
 function leadRow(lead,stage,allAgents,useVisit){
   const age=daysOld(lead.entered);
   const date=useVisit?lead.appointment:stage.dates?lead.due:lead.submitted;
@@ -112,7 +124,7 @@ function leadRow(lead,stage,allAgents,useVisit){
   return `<tr>
     <td class="select-cell"><input type="checkbox" data-select-lead="${lead.id}" aria-label="Select ${safe(lead.name)}"></td>
     <td>${leadButton(lead,true)}<small class="origin-detail">${safe(lead.origin)}${allAgents?' · '+safe(lead.owner):''}</small>${duplicateOf(lead)?'<small class="attention">Possible duplicate</small>':''}</td>
-    <td>${timingPill}</td>
+    <td>${timingPill}${ui.submissionOrder!=='default'&&(stage.id==='active'||stage.dates)?`<small class="subline">Submitted ${dayLabel(lead.submitted)}</small>`:''}</td>
     <td class="lead-activity">${safe(nextAction(lead))}</td>
     <td class="lead-contact"><div class="contact-pair">${contacts}</div></td>
     <td class="row-tools"><div class="row-actions"><button data-open="${lead.id}" title="Preview">Preview</button><button class="readiness ${treatmentState(lead)==='Plan ready'?'ready':''}" data-open="${lead.id}" data-tab="hub" title="${treatmentState(lead)}">Treatment</button><button class="more-btn" data-more="${lead.id}" aria-label="More actions for ${safe(lead.name)}">•••</button></div></td>
@@ -128,7 +140,8 @@ function leadResults(stage,leads){
   const timing=timingFor(stage);
   const query=ui.leadQuery.trim().toLowerCase();
   const rows=leads.filter(l=>matchesFilter(l,ui.filter)&&leadMatches(l,query));
-  rows.sort((a,b)=>(stage.id==='active'?Number(!!b.rebook)-Number(!!a.rebook):0)||(a[timing.key]||'9999').localeCompare(b[timing.key]||'9999')||a.id-b.id);
+  if(ui.submissionOrder!=='default')rows.sort((a,b)=>bySubmission(a,b,ui.submissionOrder));
+  else rows.sort((a,b)=>(stage.id==='active'?Number(!!b.rebook)-Number(!!a.rebook):0)||(a[timing.key]||'9999').localeCompare(b[timing.key]||'9999')||a.id-b.id);
   const max=Math.max(0,Math.ceil(rows.length/pageSize)-1);
   ui.listPage=Math.max(0,Math.min(ui.listPage,max));
   const start=ui.listPage*pageSize;
@@ -187,7 +200,7 @@ function listPanel(stage,leads){
     <div id="lead-panel" role="tabpanel" aria-labelledby="lead-tab-${ui.filter}">
       <div class="board-tools">
         <label class="bucket-search">${ico('Search',15)}<input id="bucket-query" type="search" aria-label="Search this bucket" placeholder="Search leads" value="${safe(ui.leadQuery)}" autocomplete="off"></label>
-        <span class="sort">${ico('ArrowUpDown',14)}<span id="lead-order">${timingFor(stage).order}</span></span>
+        <span class="sort">${ico('ArrowUpDown',14)}${submissionSortControl('lead-order',ui.submissionOrder,timingFor(stage).order)}</span>
       </div>
       <div id="lead-results">${leadResults(stage,leads)}</div>
     </div>
@@ -251,6 +264,13 @@ function render(animateTable=false){
   const enteringWorkspace=ui.page==='workspace'&&!byId('lead-results');
   tabSizeObserver.disconnect();
   byId('content').innerHTML=pages[ui.page]();
+  const queueAll=document.querySelector('[data-queue-all]');
+  if(queueAll){
+    const cases=document.querySelectorAll('[data-queue-id]');
+    const selected=document.querySelectorAll('[data-queue-id]:checked').length;
+    queueAll.checked=selected>0&&selected===cases.length;
+    queueAll.indeterminate=selected>0&&!queueAll.checked;
+  }
   const tabs=byId('lead-tabs');
   if(tabs){
     syncSelection();positionTabIndicator();

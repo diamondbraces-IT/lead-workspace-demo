@@ -1,7 +1,7 @@
 'use strict';
 
 const adminNav=[['workspace','PanelsTopLeft','Workspace'],['dashboard','LayoutDashboard','Dashboard'],['calendar','CalendarDays','Calendar'],['unassigned','Inbox','Unassigned'],['reports','ChartNoAxesColumn','Performance'],['activity','ClipboardList','Activity log'],['templates','FileText','Templates']];
-const manager={query:'',sort:'open',desc:true,page:0,period:'30',start:dayFrom(-29),end:DEMO_DAY,source:'',queue:new Set()};
+const manager={query:'',sort:'open',desc:true,page:0,period:'30',start:dayFrom(-29),end:DEMO_DAY,source:'',submissionOrder:'default',queue:new Set()};
 const visibleCases=()=>data.leads.filter(l=>!l.mergedInto&&!l.removed);
 const isVideo=call=>/video/i.test(call.kind);
 function agentFilter(){
@@ -11,13 +11,17 @@ function agentLoad(owner){
   const open=visibleCases().filter(l=>l.owner===owner&&openStages.includes(l.bucket));
   return {open:open.length,crm:open.filter(l=>l.source==='crm').length,ortho:open.filter(l=>l.source==='ortho').length};
 }
-function incoming(){return visibleCases().filter(l=>!l.owner).sort((a,b)=>Number(waiting(b,'sms')||waiting(b,'email'))-Number(waiting(a,'sms')||waiting(a,'email'))||a.submitted.localeCompare(b.submitted));}
+function incoming(){
+  const rows=visibleCases().filter(l=>!l.owner);
+  if(manager.submissionOrder!=='default')return rows.sort((a,b)=>bySubmission(a,b,manager.submissionOrder));
+  return rows.sort((a,b)=>Number(waiting(b,'sms')||waiting(b,'email'))-Number(waiting(a,'sms')||waiting(a,'email'))||bySubmission(a,b,'oldest'));
+}
 function queuePanel(preview=false){
   const queue=incoming(), shown=preview?queue.slice(0,4):queue;
-  const toolbar=preview?`<button class="small-link" data-nav="unassigned">Open intake</button>`:`<div class="inline-tools"><button class="button slim" data-work="import">Import Ortho2 list</button><button class="button primary slim" data-assign-selected ${manager.queue.size?'':'disabled'}>Assign selected (${manager.queue.size})</button></div>`;
+  const toolbar=preview?`<button class="small-link" data-nav="unassigned">Open intake</button>`:`<div class="inline-tools">${submissionSortControl('intake-order',manager.submissionOrder,'Needs attention first')}<button class="button slim" data-work="import">Import Ortho2 list</button><button class="button primary slim" data-assign-selected ${manager.queue.size?'':'disabled'}>Assign selected (${manager.queue.size})</button></div>`;
   return `<section class="list-panel queue-panel"><div class="panel-head"><div class="heading-count"><h2 title="End-of-day goal: zero unassigned cases">Unassigned leads</h2><span class="queue-total ${queue.length?'pending':'cleared'}">${queue.length}</span></div>${toolbar}</div>
-    <div class="table-scroll"><table><thead><tr>${preview?'':'<th><input type="checkbox" data-queue-all aria-label="Select all incoming cases"></th>'}<th>Lead</th><th>Source</th><th>Needs attention</th><th>Assignment</th></tr></thead><tbody>
-    ${shown.map(l=>`<tr>${preview?'':`<td><input type="checkbox" data-queue-id="${l.id}" aria-label="Select ${safe(l.name)}" ${manager.queue.has(l.id)?'checked':''}></td>`}<td>${leadButton(l)}</td><td>${safe(l.origin)}</td><td>${['sms','email'].filter(ch=>waiting(l,ch)).map(ch=>`<button class="status-pill pending" data-open="${l.id}" data-tab="${ch}">Reply to ${chanName[ch]}</button>`).join(' ')} ${duplicateOf(l)?`<button class="small-link" data-work="duplicate" data-ids="${l.id}">Possible duplicate</button>`:''}${!l.phone||!l.emailAddress?'<small class="subline">Missing contact details</small>':''}</td><td><button class="button slim" data-assign="${l.id}">Assign</button></td></tr>`).join('')}</tbody></table></div>${queue.length?'':'<div class="empty">All leads assigned</div>'}</section>`;
+    <div class="table-scroll"><table><thead><tr>${preview?'':'<th><input type="checkbox" data-queue-all aria-label="Select all incoming cases"></th>'}<th>Lead</th>${preview?'':'<th>Submitted</th>'}<th>Source</th><th>Needs attention</th><th>Assignment</th></tr></thead><tbody>
+    ${shown.map(l=>`<tr>${preview?'':`<td><input type="checkbox" data-queue-id="${l.id}" aria-label="Select ${safe(l.name)}" ${manager.queue.has(l.id)?'checked':''}></td>`}<td>${leadButton(l)}</td>${preview?'':`<td>${dayLabel(l.submitted)}</td>`}<td>${safe(l.origin)}</td><td>${['sms','email'].filter(ch=>waiting(l,ch)).map(ch=>`<button class="status-pill pending" data-open="${l.id}" data-tab="${ch}">Reply to ${chanName[ch]}</button>`).join(' ')} ${duplicateOf(l)?`<button class="small-link" data-work="duplicate" data-ids="${l.id}">Possible duplicate</button>`:''}${!l.phone||!l.emailAddress?'<small class="subline">Missing contact details</small>':''}</td><td><button class="button slim" data-assign="${l.id}">Assign</button></td></tr>`).join('')}</tbody></table></div>${queue.length?'':'<div class="empty">All leads assigned</div>'}</section>`;
 }
 function periodBounds(){
   let start=DEMO_DAY,end=DEMO_DAY;

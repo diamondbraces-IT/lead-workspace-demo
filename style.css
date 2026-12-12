@@ -737,3 +737,5 @@ select:disabled {opacity:.55;cursor:default}
 .chart-option input[type=radio] {width:16px;height:16px;margin:0 2px 0 6px;accent-color:var(--blue);flex:none}
 .chart-current {display:grid;gap:4px;padding:12px;border:1px solid var(--line);border-radius:7px}
 .chart-current span {font-size:.81rem}
+
+.board-tools .queue-order,.inline-tools .queue-order {width:auto;max-width:100%;min-height:32px;margin:0;font-size:inherit}

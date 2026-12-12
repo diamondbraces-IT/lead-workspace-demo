@@ -247,6 +247,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='team-search'&&ui.role==='admin'){manager.query=e.target.value;manager.page=0;byId('team-table').innerHTML=teamTable(ui.page==='reports');}});
 document.addEventListener('change',async e=>{
   const el=e.target,form=el.form;
+  if(el.id==='lead-order'){ui.submissionOrder=el.value;ui.listPage=0;refreshLeadResults();return;}
+  if(el.id==='intake-order'&&ui.role==='admin'){manager.submissionOrder=el.value;render();byId('intake-order')?.focus();return;}
   if(el.name==='language'&&form?.elements.template){
     const select=form.elements.template;select.innerHTML=templateOptions(select.dataset.kind,el.value);
     if(select.options.length>1){select.selectedIndex=1;select.dispatchEvent(new Event('change',{bubbles:true}));}
@@ -273,7 +275,7 @@ document.addEventListener('change',async e=>{
   if(ui.role==='admin'&&(el.hasAttribute('data-queue-all')||el.dataset.queueId)){
     if(el.hasAttribute('data-queue-all')){manager.queue.clear();if(el.checked)incoming().forEach(l=>manager.queue.add(l.id));}
     else if(el.checked)manager.queue.add(Number(el.dataset.queueId));else manager.queue.delete(Number(el.dataset.queueId));
-    render();const c=document.querySelector('[data-queue-all]');if(c){c.checked=incoming().length>0&&manager.queue.size===incoming().length;c.indeterminate=!!manager.queue.size&&!c.checked;}
+    render();
   }
   if(el.dataset.upload && recordDialog.open){
     const l=leadBy(ui.record);if(!canView(l))return;
